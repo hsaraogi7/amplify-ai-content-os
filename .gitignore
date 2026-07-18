@@ -1,0 +1,20 @@
+# Local-only files
+CLAUDE.local.md
+.claude/settings.local.json
+
+# Secrets
+.env
+.env.local
+.credentials/
+*.key
+*.pem
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+node_modules/
+__pycache__/
+*.pyc
+
+# Working files
+temp/
