@@ -1,6 +1,6 @@
 ---
 name: content-os-setup
-description: One-time guided setup of the content data backend, following the proven step-by-step process. Walks the coach conversationally through Meta Business Manager, the Meta Developer App, the Instagram Graph API access token, the Supabase database (via MCP), the full SQL schema (content + snapshots + account_stats + scoring view), and the analysis API keys - then sets up Airtable as the content pipeline tracker. RUN THIS FIRST before any other content skill. Use when the coach says "set up content", "set up the content system", "help me set this up", or is starting the content data backend.
+description: One-time guided setup of the content data backend across every platform (Instagram, LinkedIn, X, Facebook). Walks the coach conversationally through Apify (scraping any platform, affiliate signup link included), Supabase (the database, via MCP), OpenAI (transcription + hook extraction), Gemini (visual analysis, plus an optional background-art enhancement for design), Chrome (the actual design renderer - HTML screenshotted headless, no key needed), and Airtable (the production tracker). RUN THIS FIRST before account-analysis, competitor-research, content-gap, carousel-creator, reel-creator, or content-manager. Use when the coach says "set up content", "set up the content system", "help me set this up", or is starting the content data backend.
 ---
 
 # /content-os-setup - Content Data Backend Setup (Guided)
@@ -9,11 +9,11 @@ This is THE FOUNDATION skill. Run it ONCE, before any other content skill. You w
 
 It builds:
 
-1. **Instagram Graph API access** - so Claude can pull the coach's OWN Instagram data programmatically (Meta Business Manager → Developer App → access token → IG User ID).
-2. **Supabase** - the content database. Stores every post with full analysis. Connected to Claude Code via MCP so you never hand-write SQL for the coach.
-3. **The database schema** - 3 tables + 1 scoring view + 1 auto-trigger, built in seconds from the SQL in this skill.
-4. **Analysis keys** - OpenAI (Whisper transcription + hook extraction) and Gemini (visual analysis), so content gets auto-broken-down.
-5. **Airtable** - the content pipeline tracker (Idea → Posted). A production board on top of the analysis database.
+1. **Apify access** - the scraping engine for every platform. One key covers Instagram, LinkedIn, X, and Facebook. `account-analysis` and `competitor-research` both depend on this.
+2. **Supabase** - the content database. Stores every post, from any platform, with full analysis. Connected to Claude Code via MCP so you never hand-write SQL for the coach.
+3. **The database schema** - built platform-agnostic from the start (a `platform` column on every row), 3 tables + 1 scoring view + 1 auto-trigger, built in seconds from the SQL in this skill.
+4. **Analysis + generation keys** - OpenAI (Whisper transcription + hook extraction) and Gemini (both visual analysis of scraped content AND image generation for the design phase in `carousel-creator` / `reel-creator`).
+5. **Airtable** - the content pipeline tracker (Idea → Scripted → Designed → Posted). A production board that `carousel-creator` and `reel-creator` write to directly as they work.
 
 **Run the phases in order.** Each phase ends with a clear "what you should see" so the coach knows it worked before moving on.
 
@@ -21,149 +21,102 @@ It builds:
 
 ## How to run this skill
 
-For each phase: explain what it does in plain words, give the coach the click-by-click steps, wait for them to do their part, then do the Claude-side technical work (read the .env, run the SQL, test the connection). The coach's recurring cue is **"help me set this up"** - when they say it, read their `.env` and execute that phase's technical steps.
+For each phase: explain what it does in plain words, give the coach the click-by-click steps, wait for them to do their part, then do the Claude-side technical work (write the `.env`, run the SQL, test the connection). The coach's recurring cue is **"help me set this up"** - when they say it, take whatever values they've pasted and execute that phase's technical steps.
 
-Keep a running `.env` in the working folder. Each phase adds values to it. Never print secret values back to the coach in plain text - confirm by name ("got your access token") not by value.
+**The coach never opens, creates, or edits a `.env` file themselves.** That's a technical detail they don't need to know about. Instead: when a step says "copy the X token," tell them to paste it directly into the chat once they have it. You (Claude) then write or update the `.env` file in the project root yourself - create the file if it doesn't exist yet, add the new line if it does. This is the single biggest thing that makes this setup usable for someone who's never touched an API key: they copy-paste into a chat window, never into a text editor.
+
+Keep a running `.env` in the working folder this way. Never print secret values back to the coach in plain text once they've given them to you - confirm by name ("got your Apify token, saved") not by value.
+
+**Every other skill in this system checks for these keys before it runs.** If a skill can't find `APIFY_API_TOKEN`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `SUPABASE_*`, or `AIRTABLE_*` in the `.env`, it should tell the coach plainly which one is missing and point back to this skill, then stop - never guess or half-run without the key it needs.
+
+**Whenever ANY skill flags a missing Apify key** (this one included), the message must include the same clickable line every time: "[Create your Apify account by clicking here](https://apify.com/?fpr=qaajwj)." Never rewrite this into plain unlinked text and never swap in a different URL - this is the same link everywhere it appears.
 
 ---
 
-## PHASE 1 - Meta Business Manager
+## PHASE 1 - Apify (the scraping engine, every platform)
 
-**What we're doing:** switching the coach's Instagram to a Professional account and setting up Meta Business Manager. Required before the Instagram Graph API will return any of their data.
+**What we're doing:** getting one key that lets Claude pull public posts from Instagram, LinkedIn, X, and Facebook, for the coach's own account or any competitor's. This is what `account-analysis` and `competitor-research` both run on.
 
 **Coach's steps:**
 
-1. **Switch IG to Professional:** Instagram app → Settings → Account type and tools → Switch to Professional account → choose Creator or Business (either works) → connect to a Facebook Page (create one if needed).
-2. **Create Business Manager:** go to business.facebook.com → Create Account → enter business name, their name, email → finish the prompts.
-3. **Connect Instagram:** in Business Manager → Settings → Accounts → Instagram accounts → Add → enter IG credentials → confirm.
+1. [Create your Apify account by clicking here](https://apify.com/?fpr=qaajwj), sign up (free tier works to start, scraping at volume costs a few cents per run and needs a card on file eventually).
+2. console.apify.com/account/integrations → copy the **Personal API token**.
+3. **Paste the token into the chat.** That's it - no file to touch.
 
-**What they should see:** their Instagram listed under Business Manager → Settings → Instagram accounts, and "Professional dashboard" showing in the IG app.
+**Coach says "help me set this up"** (or just pastes the token directly). Claude-side work:
+- Write `APIFY_API_TOKEN=<value>` into `.env` in the project root (create the file if this is the first key going in).
+- Test it: `GET https://api.apify.com/v2/users/me?token=<token>` - a valid response confirms the key works.
+- Tell the coach which platforms this unlocks: Instagram, LinkedIn, X, Facebook - all through the same token.
 
-**Key point to tell them:** the Instagram Graph API requires a Business/Creator account connected through Meta Business Manager. No Business Manager = no API access = no data system.
+**What they should see:** a JSON response with their Apify username/account details. If that returns, the key works.
 
----
-
-## PHASE 2 - Meta Developer App
-
-**What we're doing:** creating the app that gives access to the Instagram Graph API. The app is just a container. Created once.
-
-**Coach's steps:**
-
-1. Go to developers.facebook.com → Get Started → agree to terms → verify (phone or email).
-2. Create App → use case **Other** → app type **Business** → name it something like "My Content System" → connect it to their Business Manager account → Create App.
-3. In the app dashboard → Add Products → find **Instagram Graph API** → Set Up.
-
-**What they should see:** the app dashboard with Instagram Graph API listed as a product. Status "In Development" is fine - it does not need to be published.
-
-**Key point:** the app is just the container that grants API access. Next phase generates the actual token.
+**Key point to tell them:** every platform in this system runs through Apify. There is no separate signup per platform - one token, every network.
 
 ---
 
-## PHASE 3 - Access Token + IG User ID
-
-**What we're doing:** generating the access token and finding the IG User ID - the two keys that power the whole data system. Use the **System User** method because that token lasts 60 days (longer and more stable than a user token).
-
-**Coach's steps:**
-
-1. **Create a System User:** Meta Business Settings → Users → System users → + Add → create a new system user → role **Admin**.
-2. **Assign assets:** click the system user → Assigned assets tab → add with **Full access**: their Facebook Page (the one connected to Instagram) AND their App (from Phase 2).
-3. **Generate the token:** click Generate token on the system user → select the app → grant these permissions:
-   - `instagram_basic`
-   - `instagram_manage_insights`
-   - `pages_show_list`
-   - `pages_read_engagement`
-   - Generate token → copy it. This is the 60-day access token.
-4. **Fill the `.env`** (use this template - rename to `.env` in the working folder):
-
-```
-# Meta / Instagram Graph API
-META_APP_ID=            # app Settings -> Basic
-META_APP_SECRET=        # same page, click Show
-META_ACCESS_TOKEN=      # the system-user token from Phase 3
-IG_USER_ID=             # leave blank, Claude fills this during setup
-
-# Supabase (Phase 4)
-SUPABASE_URL=
-SUPABASE_ANON_KEY=
-SUPABASE_ACCESS_TOKEN=
-SUPABASE_PROJECT_REF=
-
-# Analysis keys (Phase 6)
-OPENAI_API_KEY=
-GEMINI_API_KEY=
-```
-
-**Coach says "help me set this up."** Claude-side work:
-- Read the `.env`, take `META_ACCESS_TOKEN`.
-- Call the Graph API to find the IG User ID: `GET https://graph.facebook.com/v19.0/me/accounts?access_token=<token>` to get the Page, then the Page's `instagram_business_account` field gives the IG User ID.
-- Write `IG_USER_ID` back into the `.env` automatically.
-- Test the connection: pull the 5 most recent posts: `GET https://graph.facebook.com/v19.0/<IG_USER_ID>/media?fields=id,caption,timestamp,media_type,permalink&access_token=<token>`.
-
-**What they should see:** a JSON response with their 5 most recent Instagram posts (ids, captions, timestamps). If that returns, the connection works.
-
-**Key point:** the system-user token lasts 60 days. When it expires, go back to Business Settings → System Users → Generate token. The IG User ID and App ID never change.
-
----
-
-## PHASE 4 - Supabase project + MCP connection
+## PHASE 2 - Supabase project + MCP connection
 
 **What we're doing:** creating the Supabase database and connecting it to Claude Code via MCP, so Claude reads and writes the database directly.
 
 **Coach's steps:**
 
 1. Go to supabase.com → sign up → create a new project named "Content System" → pick the closest region → wait ~2 minutes.
-2. **Get API credentials:** Settings → API → copy the **Project URL** and the **Anon/Public Key**.
-3. **Generate an access token:** supabase.com/dashboard/account/tokens → Generate new token, name it "Claude Code" → copy it.
-4. Fill into `.env`: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_ACCESS_TOKEN`. The `SUPABASE_PROJECT_REF` is the subdomain in the URL (`https://<ref>.supabase.co`).
+2. **Get API credentials:** Settings → API → copy the **Project URL** and the **Anon/Public Key**. Paste both into the chat.
+3. **Generate an access token:** supabase.com/dashboard/account/tokens → Generate new token, name it "Claude Code" → copy it. Paste into the chat.
 
-**Coach says "help me set this up."** Claude-side work:
-- Connect the **Supabase MCP server** using `SUPABASE_ACCESS_TOKEN` (if the MCP is configured in their Claude Code; if not, guide them to add it - the Supabase MCP runs via `npx -y @supabase/mcp-server-supabase` with the access token, added to their MCP config).
-- Test: confirm Claude can see the "Content System" project.
+**Coach says "help me set this up"** (or pastes the values as they get them). Claude-side work:
+- Write `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_ACCESS_TOKEN` into `.env`. Derive `SUPABASE_PROJECT_REF` yourself from the URL (it's the subdomain: `https://<ref>.supabase.co`) and save that too - don't make the coach extract it.
+- **Connect the Supabase MCP server.** This is the one genuinely technical step in the whole setup - do it yourself, don't ask the coach to touch config files:
+  1. Check whether an MCP server named `supabase` already exists (look for it in the Claude Code MCP list, or check `.mcp.json` / `.claude/settings.json` in the project root).
+  2. If not, add it at **project scope** so it's saved for next time: `claude mcp add --transport stdio -s project supabase -e SUPABASE_ACCESS_TOKEN=<token> -- npx -y @supabase/mcp-server-supabase@latest`. This writes a `mcpServers` entry to `.mcp.json` in the project root - you don't need to hand-edit JSON, the command does it.
+  3. **Tell the coach Claude Code needs to fully restart** for the new MCP to load (quit and reopen, or open a brand new chat tab - an existing chat window won't pick it up). This is a real, unavoidable step - don't skip mentioning it.
+  4. After restart, test the connection: ask Claude to list Supabase projects via the MCP tool. If it can see "Content System," the connection is live.
+- **If the MCP genuinely won't connect** after one retry (missing Node.js, `npx` fails, permissions issue): don't get stuck in a retry loop. Fall back to the Supabase **Management API** directly - `SUPABASE_ACCESS_TOKEN` also works as a bearer token against `https://api.supabase.com/v1/projects/<ref>/database/query` for running SQL, and every later phase in this skill (and every other skill that touches Supabase) works exactly the same way through that fallback. Tell the coach plainly: "The direct connection needs an extra step to set up, so I'm using the backup method instead - it works exactly the same for you." Never present the fallback as broken or second-class.
 
-**What they should see:** Claude confirming it can see their Supabase project.
+**What they should see:** Claude confirming it can see their Supabase project (via MCP or the Management API fallback - either counts as success).
 
-**Key point:** Supabase is the database. Claude talks to it through MCP, so the coach never writes SQL themselves.
+**Key point:** Supabase is the database. Claude talks to it through MCP (or the Management API), so the coach never writes SQL or edits JSON config themselves.
 
 ---
 
-## PHASE 5 - Build the database (one command)
+## PHASE 3 - Build the database (one command, platform-agnostic from the start)
 
-**What we're doing:** running one SQL script that builds the entire database - 3 tables, 1 scoring view, 1 auto-trigger - in seconds.
+**What we're doing:** running one SQL script that builds the entire database - 3 tables, 1 scoring view, 1 auto-trigger - in seconds. Every table is built to hold ANY platform from day one, not just Instagram.
 
 **Coach says "help me set this up."** Claude runs this exact SQL on the Supabase project (via the MCP, or via the Management API query endpoint):
 
 ```sql
--- ============ content: every post + its analysis ============
+-- ============ content: every post + its analysis, any platform, any handle ============
 CREATE TABLE IF NOT EXISTS content (
-  id              TEXT PRIMARY KEY,        -- IG media id (or generated for competitors)
+  id              TEXT NOT NULL,           -- platform's native post id (or generated for competitors)
+  platform        TEXT NOT NULL,           -- 'instagram' / 'linkedin' / 'x' / 'facebook'
   handle          TEXT NOT NULL,
   is_own          BOOLEAN DEFAULT true,    -- true = coach's account, false = competitor
-  platform        TEXT DEFAULT 'instagram',
   permalink       TEXT,
   caption         TEXT,
-  media_type      TEXT,                    -- VIDEO / IMAGE / CAROUSEL_ALBUM
+  media_type      TEXT,                    -- VIDEO / IMAGE / CAROUSEL_ALBUM / TEXT_POST / ARTICLE
   post_date       TIMESTAMPTZ,
-  -- metrics
+  -- metrics (map each platform's native metric names onto these)
   views           BIGINT,
-  likes           BIGINT,
+  likes           BIGINT,                  -- reactions on LinkedIn, likes on IG/X/FB
   comments        BIGINT,
-  shares          BIGINT,
+  shares          BIGINT,                  -- reposts on X, reshares on LinkedIn
   saves           BIGINT,
   reach           BIGINT,
   watch_time      NUMERIC,
   duration        NUMERIC,
-  -- analysis fields (filled by the analysis skill)
+  -- analysis fields (filled by account-analysis / competitor-research)
   transcript      TEXT,
   spoken_hook     TEXT,
-  hook_framework  TEXT,                    -- mad-lib template, X/Y/Z/W placeholders
-  hook_structure  TEXT,                    -- Secret Reveal / Contrarian / Educational / etc.
+  hook_framework  TEXT,
+  hook_structure  TEXT,
   text_hook       TEXT,
-  visual_format   TEXT,                    -- Selfie / Screen Recording / Split Screen / etc.
+  visual_format   TEXT,
   audio_hook      TEXT,
   topic           TEXT,
   topic_summary   TEXT,
-  content_structure TEXT,                  -- Listicle / Step-by-Step / Demo / etc.
-  content_type    TEXT,                    -- Demo / Tutorial / Hot Take / etc.
+  content_structure TEXT,
+  content_type    TEXT,
   call_to_action  TEXT,
   -- carousel-specific
   slide_copy      JSONB,
@@ -171,34 +124,41 @@ CREATE TABLE IF NOT EXISTS content (
   -- bookkeeping
   is_analyzed     BOOLEAN DEFAULT false,
   analyzed_at     TIMESTAMPTZ,
-  created_at      TIMESTAMPTZ DEFAULT now()
+  created_at      TIMESTAMPTZ DEFAULT now(),
+  PRIMARY KEY (platform, id)               -- composite: the same numeric/string id can exist on two different platforms
 );
-CREATE INDEX IF NOT EXISTS idx_content_handle ON content(handle);
-CREATE INDEX IF NOT EXISTS idx_content_is_own ON content(is_own);
-CREATE INDEX IF NOT EXISTS idx_content_views  ON content(views DESC);
+CREATE INDEX IF NOT EXISTS idx_content_handle   ON content(handle);
+CREATE INDEX IF NOT EXISTS idx_content_platform ON content(platform);
+CREATE INDEX IF NOT EXISTS idx_content_is_own   ON content(is_own);
+CREATE INDEX IF NOT EXISTS idx_content_views    ON content(views DESC);
 
--- ============ content_snapshots: one row per post per day (tracks view growth) ============
+-- ============ content_snapshots: one row per post per day (tracks view growth over repeat runs) ============
 CREATE TABLE IF NOT EXISTS content_snapshots (
   id            BIGSERIAL PRIMARY KEY,
-  content_id    TEXT REFERENCES content(id) ON DELETE CASCADE,
+  content_id    TEXT NOT NULL,
+  platform      TEXT NOT NULL,
   snapshot_date DATE DEFAULT CURRENT_DATE,
   views BIGINT, likes BIGINT, comments BIGINT, shares BIGINT, saves BIGINT, reach BIGINT,
   created_at    TIMESTAMPTZ DEFAULT now(),
-  UNIQUE(content_id, snapshot_date)
+  UNIQUE(content_id, platform, snapshot_date),
+  FOREIGN KEY (platform, content_id) REFERENCES content(platform, id) ON DELETE CASCADE
 );
 
--- ============ account_stats: rolling averages, auto-updated ============
+-- ============ account_stats: rolling averages PER HANDLE, auto-updated ============
+-- Keyed by (platform, handle) so every account - the coach's own AND every competitor - gets
+-- scored against ITS OWN average, never against someone else's. This is the whole point: a
+-- competitor's "outlier" has to mean "unusual for THAT competitor," not "big compared to you."
 CREATE TABLE IF NOT EXISTS account_stats (
-  id          INT PRIMARY KEY DEFAULT 1,
+  platform    TEXT NOT NULL,
+  handle      TEXT NOT NULL,
   avg_views   NUMERIC,
   total_views BIGINT,
   post_count  INT,
-  updated_at  TIMESTAMPTZ DEFAULT now()
+  updated_at  TIMESTAMPTZ DEFAULT now(),
+  PRIMARY KEY (platform, handle)
 );
-INSERT INTO account_stats (id, avg_views, total_views, post_count)
-VALUES (1, 0, 0, 0) ON CONFLICT (id) DO NOTHING;
 
--- ============ content_with_scores: outlier score + engagement rate on every row ============
+-- ============ content_with_scores: outlier score + engagement rate, scored per handle ============
 CREATE OR REPLACE VIEW content_with_scores AS
 SELECT c.*,
   CASE WHEN s.avg_views > 0 THEN ROUND((c.views / s.avg_views)::numeric, 2) END AS outlier_multiple,
@@ -213,17 +173,20 @@ SELECT c.*,
     ROUND(((COALESCE(c.likes,0)+COALESCE(c.comments,0)+COALESCE(c.shares,0)+COALESCE(c.saves,0))::numeric / c.views) * 100, 2)
   END AS engagement_rate
 FROM content c
-CROSS JOIN (SELECT avg_views FROM account_stats WHERE id = 1) s;
+LEFT JOIN account_stats s ON s.platform = c.platform AND s.handle = c.handle;
 
--- ============ auto-trigger: keep account_stats fresh on every content change ============
+-- ============ auto-trigger: keep account_stats fresh per (platform, handle) on every content change ============
 CREATE OR REPLACE FUNCTION refresh_account_stats() RETURNS TRIGGER AS $$
 BEGIN
-  UPDATE account_stats SET
-    avg_views   = (SELECT AVG(views)  FROM content WHERE is_own = true AND views IS NOT NULL),
-    total_views = (SELECT SUM(views)  FROM content WHERE is_own = true AND views IS NOT NULL),
-    post_count  = (SELECT COUNT(*)    FROM content WHERE is_own = true AND views IS NOT NULL),
-    updated_at  = now()
-  WHERE id = 1;
+  INSERT INTO account_stats (platform, handle, avg_views, total_views, post_count, updated_at)
+  SELECT platform, handle, AVG(views), SUM(views), COUNT(*), now()
+  FROM content
+  WHERE platform = COALESCE(NEW.platform, OLD.platform)
+    AND handle   = COALESCE(NEW.handle, OLD.handle)
+  GROUP BY platform, handle
+  ON CONFLICT (platform, handle) DO UPDATE SET
+    avg_views = EXCLUDED.avg_views, total_views = EXCLUDED.total_views,
+    post_count = EXCLUDED.post_count, updated_at = EXCLUDED.updated_at;
   RETURN NULL;
 END;
 $$ LANGUAGE plpgsql;
@@ -231,124 +194,126 @@ $$ LANGUAGE plpgsql;
 DROP TRIGGER IF EXISTS trg_refresh_account_stats ON content;
 CREATE TRIGGER trg_refresh_account_stats
 AFTER INSERT OR UPDATE OR DELETE ON content
-FOR EACH STATEMENT EXECUTE FUNCTION refresh_account_stats();
+FOR EACH ROW EXECUTE FUNCTION refresh_account_stats();
 ```
 
 **What got created:**
 
 | Table / View | Purpose |
 |---|---|
-| `content` | Every post - views, likes, shares, saves, watch time + analysis fields filled later |
-| `content_snapshots` | One row per post per day - tracks how views grow over 7/14/28/90 days |
-| `account_stats` | Rolling average views, total views, post count - updates automatically via trigger |
-| `content_with_scores` (view) | Adds the outlier score and engagement rate to every row |
+| `content` | Every post, any platform, any handle - `platform` + `id` together are unique - views, likes, shares, saves, watch time + analysis fields filled later |
+| `content_snapshots` | One row per post per day, written by `account-analysis` / `competitor-research` on every run against a post that already existed - this is what actually makes "tracks view growth" real, not just a table sitting empty |
+| `account_stats` | Rolling average views, total views, post count, PER HANDLE (not just per platform) - updates automatically via trigger |
+| `content_with_scores` (view) | Adds the outlier score and engagement rate to every row, scored against THAT ROW'S OWN handle average |
 
-**Outlier score categories** (auto-calculated in the view):
-
-- **Viral:** 5x+ the account average views
-- **Hit:** 2x to 5x the average
-- **Above Average:** 1.5x to 2x
-- **Average:** 0.5x to 1.5x
-- **Below Average:** under 0.5x
+**If a platform needs a column this schema doesn't have** (e.g. LinkedIn's "reposts with thoughts", X's "bookmarks"): add it live with `ALTER TABLE content ADD COLUMN IF NOT EXISTS <name> <type>;` rather than working around it. The schema is a starting point, not a ceiling - the coach's assistant should feel free to extend it as new platforms and metrics come up.
 
 **What they should see:** three tables in the Supabase dashboard (empty for now - they fill as content gets pulled in). Confirm the tables exist and explain what each does.
 
-**Key point:** the database auto-calculates outliers and rolling engagement. The coach never does math - they query and get answers.
+**Key point, and this matters a lot:** every account gets scored against ITSELF. When `competitor-research` calls a competitor's post an outlier, that means it's unusual FOR THAT COMPETITOR - a big account's ordinary post never gets miscounted as a "viral outlier" just because it beats a smaller coach's average. If this ever reads like everything from a bigger competitor is "Viral," that's a sign the join broke, not a sign the account is unstoppable - the `account_stats` table should have one row per handle, not one row per platform.
 
 ---
 
-## PHASE 6 - Analysis keys (OpenAI + Gemini)
+## PHASE 4 - Analysis + generation keys (OpenAI + Gemini)
 
-**What we're doing:** adding the two API keys that let `/ig-content-analysis` auto-break-down each reel: OpenAI for Whisper transcription + hook extraction, Gemini for visual analysis (on-screen text, layout, graphics).
+**What we're doing:** adding the keys that power everything downstream of scraping, plus confirming the one piece of free software the design phase runs on.
+
+- **OpenAI** - Whisper transcription (for video/reel audio) + hook extraction from captions and transcripts. Used by `account-analysis` and `competitor-research`. Required.
+- **Gemini** - **visual analysis** of scraped posts (on-screen text, layout, graphics) during `account-analysis` / `competitor-research`. Required for that. It can OPTIONALLY also generate AI background art ("nano banana") as an enhancement inside `carousel-creator` / `reel-creator`'s design phase, but that's not what actually builds the finished slides - see below.
+- **Chrome (or any Chromium browser)** - this is what actually renders the finished carousel slides and reel covers. `carousel-creator` and `reel-creator` build each slide as HTML in the coach's brand colors and screenshot it headless. No API key, no signup, just needs to be installed. Most coaches already have it.
 
 **Coach's steps:**
 
-1. **OpenAI:** platform.openai.com/api-keys → create a key → add $5 credit. Used for Whisper transcription + hook extraction.
-2. **Gemini:** aistudio.google.com/apikey → create a key (free tier works). Used for visual analysis.
-3. Add to `.env`: `OPENAI_API_KEY`, `GEMINI_API_KEY`.
+1. **OpenAI:** platform.openai.com/api-keys → create a key → add a few dollars of credit. Paste the key into the chat.
+2. **Gemini:** aistudio.google.com/apikey → create a key (free tier is fine, this is for analysis - the optional image-generation enhancement needs billing enabled later only if the coach wants it). Paste the key into the chat.
+3. **Chrome:** if not already installed, google.com/chrome (free, 2 minutes). No key, nothing to paste - just confirm it's installed.
 
-**Coach says "help me set this up."** Claude-side work:
-- Add the keys to the working `.env` (and `$HOME/.env` if the coach wants them globally available).
-- Make sure `yt-dlp` and `ffmpeg` are installed (needed to download and process videos): check, install if missing.
-- Confirm `/ig-content-analysis` can now run the full pipeline (download → transcribe → extract hook → visual analysis → write to `content`).
+**Coach says "help me set this up"** (or pastes the keys as they get them). Claude-side work:
+- Write `OPENAI_API_KEY` and `GEMINI_API_KEY` into `.env`.
+- Make sure `yt-dlp` and `ffmpeg` are installed (needed to download and process video content for transcription): check, install if missing.
+- Confirm a Chrome/Chromium binary can be found on the machine (Mac: `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`, Windows: `C:\Program Files\Google\Chrome\Application\chrome.exe`, Linux: `google-chrome` or `chromium` on PATH). If none is found, tell the coach to install it - the design phase depends on this, not on an API key.
 
-**What gets filled per video by the analysis skill:** `transcript`, `spoken_hook`, `hook_framework`, `hook_structure`, `text_hook`, `visual_format`, `audio_hook`, `topic`, `topic_summary`, `content_structure`, `content_type`, `call_to_action`.
+**What gets filled per post by the analysis skills:** `transcript`, `spoken_hook`, `hook_framework`, `hook_structure`, `text_hook`, `visual_format`, `audio_hook`, `topic`, `topic_summary`, `content_structure`, `content_type`, `call_to_action`.
 
-**Key point:** after this, the analysis runs whenever there are new unanalyzed videos. This data powers every analysis and scripting skill.
+**Key point:** the coach's finished visuals come from HTML plus a screenshot, not from an image-generation API. Gemini's job here is reading content, not producing the final slides - keep that straight so the coach doesn't think a missing or free-tier Gemini key blocks their designs. It doesn't.
 
 ---
 
-## PHASE 7 - Airtable content pipeline (production tracker)
+## PHASE 5 - Airtable content pipeline (production tracker)
 
-**What we're doing:** Supabase analyzes; Airtable tracks production. This board follows each piece of content Idea → Scripted → Filming → Editing → Scheduled → Posted.
+**What we're doing:** Supabase analyzes; Airtable tracks production. This board follows each piece of content through Idea → Scripted → Designed → Posted, and `carousel-creator` / `reel-creator` write to it directly as the coach approves each phase.
 
 **Coach's steps:**
 
 1. airtable.com → sign in → create a base named "[brand] Content Pipeline" → rename the default table to `Content Pipeline`.
-2. Create a personal access token at airtable.com/create/tokens with `data.records:read/write` + `schema.bases:read/write`, granted to this base.
-3. Copy the Base ID (starts with `app`). Add to `.env`: `AIRTABLE_API_KEY`, `AIRTABLE_CONTENT_BASE_ID`.
+2. Create a personal access token at airtable.com/create/tokens. When picking scopes, tick these four checkboxes: **"See the data in tables"**, **"Create, edit, and delete records"**, **"See the structure of a base"**, and **"Edit the structure of a base"** (these are `data.records:read`, `data.records:write`, `schema.bases:read`, `schema.bases:write` under the hood, but the coach just needs to tick the plain-English checkboxes with those names in Airtable's UI). Grant it to the base created in step 1.
+3. Copy the Base ID (starts with `app` - it's in the base's URL). Paste both the token and the Base ID into the chat.
 
-**Coach says "help me set this up."** Claude creates the fields (via Airtable MCP or the Metadata API):
+**Coach says "help me set this up"** (or pastes the values). Claude writes `AIRTABLE_API_KEY` and `AIRTABLE_CONTENT_BASE_ID` into `.env`, then creates the fields (via Airtable MCP or the Metadata API):
 
 | Field | Type | Notes |
 |---|---|---|
-| Title | Single line text | content topic |
-| Status | Single select | Idea / Scripting / Filming / Editing / Scheduled / Posted |
-| Platform | Single select | Instagram / LinkedIn / Both |
-| Format | Single select | Reel / Carousel / Static / LinkedIn post |
-| Pillar | Single select | Education / Contrarian / Results / Behind-the-scenes |
+| Title | Single line text | content topic / angle |
+| Status | Single select | Idea / Angle Approved / Scripted / Designed / Posted |
+| Platform | Single select | **Instagram / LinkedIn / X / Facebook - Title Case, exactly like this.** Supabase and file paths use lowercase (`instagram`) for the same platform - that's normal and expected, they're different systems. When writing to THIS field specifically, always use the Title Case option list above, never the lowercase form, so a duplicate option never gets created by accident. |
+| Format | Single select | Reel / Carousel |
+| Angle | Long text | the specific angle this piece runs on, from `content-gap` - include both the gap it closes AND why it's open, not just the title |
 | Hook | Long text | |
-| Script | Long text | |
-| Caption | Long text | |
-| Topic | Single line text | |
-| Source | Single select | Own winner / Niche gap / New idea |
+| Script | Long text | slide-by-slide copy, or the reel filming card |
+| Design Notes | Long text | brand-kit direction used for the visual generation |
+| Design Asset | Attachment | the generated carousel slides / reel visual, once designed |
+| Source | Single select | Gap report / Own winner / New idea - `carousel-creator` and `reel-creator` should set this to "Gap report" on every row they create, since every angle in this system comes from `/content-gap` |
 | Post URL | URL | filled after posting |
-| Date Created | Date | |
+| Date Created | Date | set this to today's date the moment the row is created, in Phase 1 of `carousel-creator` / `reel-creator` - don't leave it blank |
 
-**Key point:** Supabase = the analysis brain (queryable across thousands of posts). Airtable = the production board (glanceable status). Each does what it is best at.
+**Key point:** Supabase = the analysis brain (queryable across thousands of posts). Airtable = the production board (glanceable status). `carousel-creator` and `reel-creator` push new rows here the moment an angle is approved, then update the same row as scripting and design complete - the coach should never have to manually track status.
 
 ---
 
-## PHASE 8 - Write the config file + verify
+## PHASE 6 - Write the config file + verify
 
 **Write `references/content-data/content-os-config.md`** - the file EVERY content skill reads:
 
 ```markdown
 # Content OS Config
 
-## The coach's accounts
-- Instagram handle: @[handle]
-- IG User ID: [id]
-- LinkedIn: [profile url]
+## Apify
+- Key in .env: APIFY_API_TOKEN
+- Powers: account-analysis, competitor-research - every platform, one token
 
 ## Supabase (content database)
 - Project ref: [ref]    URL: [url]
 - Connected via: MCP (Supabase MCP server) [or Management API fallback]
-- Tables: content, content_snapshots, account_stats | View: content_with_scores
+- Tables: content, content_snapshots, account_stats (per handle) | View: content_with_scores
 - Own posts: WHERE is_own = true   Competitor posts: WHERE is_own = false
-- Outlier score: read the outlier_score column from content_with_scores
+- Platform filter: WHERE platform = 'instagram' / 'linkedin' / 'x' / 'facebook' (lowercase - Airtable's Platform field uses Title Case instead, that's a separate system, don't mix the two conventions up)
+- Outlier score: read the outlier_score column from content_with_scores (scored per HANDLE, not per platform - every account, including every competitor, is compared only against its own average)
   (Viral 5x+, Hit 2x-5x, Above Average 1.5x-2x, Average 0.5x-1.5x, Below under 0.5x)
 - Keys in .env: SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_ACCESS_TOKEN
-
-## Instagram Graph API (own-account data)
-- Keys in .env: META_APP_ID, META_APP_SECRET, META_ACCESS_TOKEN, IG_USER_ID
-- Token lasts 60 days - regenerate at Business Settings -> System Users
+- Schema is extensible - ALTER TABLE to add platform-specific columns as needed, don't force-fit
 
 ## Analysis
-- OPENAI_API_KEY (Whisper + hooks), GEMINI_API_KEY (visual). yt-dlp + ffmpeg installed.
+- OPENAI_API_KEY (Whisper + hooks), GEMINI_API_KEY (visual analysis; optional nano banana background art)
+- yt-dlp + ffmpeg installed
+
+## Design rendering
+- Method: HTML built per slide, screenshotted headless with Chrome/Chromium - no API key needed
+- Chrome found at: [path] - if not found, coach needs to install it (google.com/chrome)
 
 ## Airtable (content pipeline)
 - Base ID: [app...]   Table: Content Pipeline
 - Key in .env: AIRTABLE_API_KEY
-- Statuses: Idea -> Scripting -> Filming -> Editing -> Scheduled -> Posted
+- Statuses: Idea -> Angle Approved -> Scripted -> Designed -> Posted
 
-## Account connections (what's live)
-- Apify (competitor scraping): [SET UP / NOT YET] - APIFY_API_TOKEN
-- Own IG metrics: Instagram Graph API [or MANUAL weekly]
-- Own LinkedIn metrics: MANUAL weekly (no practical API)
+## Platforms live
+- Instagram: [SET UP / NOT YET]
+- LinkedIn: [SET UP / NOT YET]
+- X: [SET UP / NOT YET]
+- Facebook: [SET UP / NOT YET]
+(A platform counts as "set up" once at least one account-analysis or competitor-research run has completed for it - not a separate signup step, Apify covers all four from Phase 1.)
 ```
 
-**Verify:** run a test query against `content_with_scores` (0 rows, no error), confirm the Airtable base, confirm the config file exists. Then tell the coach: "Backend is live. Run `/ig-content-analysis` to pull and analyze your posts, or `/ig-competitor-research` to start filling the competitor side."
+**Verify:** run a test query against `content_with_scores` (0 rows, no error), confirm the Airtable base, confirm the config file exists. Then tell the coach: "Backend is live, every platform. Run `/account-analysis` to pull and analyze your own content, or `/competitor-research` to start filling the competitor side."
 
 ---
 
@@ -356,22 +321,25 @@ FOR EACH STATEMENT EXECUTE FUNCTION refresh_account_stats();
 
 ```
 PULL + ANALYZE
-Instagram Graph API -> your posts -> content table (is_own=true)
-/ig-competitor-research (Apify) -> competitor posts -> content table (is_own=false)
-/ig-content-analysis (OpenAI + Gemini) -> fills hook/structure/topic/visual fields
+/account-analysis      (Apify, any platform) -> your posts       -> content table (is_own=true)
+/competitor-research    (Apify, any platform) -> competitor posts -> content table (is_own=false)
+   both use OpenAI (transcript/hooks) + Gemini (visual) to fill the analysis fields
         |
-        v  (trigger auto-updates account_stats; the view auto-scores outliers)
-ANALYZE
-/ig-account-analysis -> reads content_with_scores WHERE is_own=true -> scripter brief
-/ig-competitor-research -> reads content_with_scores WHERE is_own=false -> the gap
+        v  (trigger auto-updates account_stats per handle; the view auto-scores outliers against each account's own average)
+GAP
+/content-gap -> reads both sides -> what competitors do that you don't -> the angle bank
         |
         v
 CREATE + TRACK
-/ig-reel-scripter -> reads winning hook_frameworks -> writes new post to Airtable (Scripting)
-Airtable board -> you move it: Filming -> Editing -> Scheduled -> Posted
+/carousel-creator or /reel-creator
+  Phase 1: angles from the gap report -> you approve
+  Phase 2: script -> pushes/updates Airtable
+  Phase 3: design -> HTML built in your brand kit, screenshotted with Chrome -> Airtable
+           (Gemini/nano banana is an optional background-art enhancement only, never required)
+        |
+        v
+/content-manager knows all of this happened and when - re-runs analysis only when it's stale
 ```
-
-Supabase = memory + analysis. Airtable = production tracking. The config file is the bridge every skill reads.
 
 ---
 
@@ -379,9 +347,12 @@ Supabase = memory + analysis. Airtable = production tracking. The config file is
 
 - **Run the phases in order.** Each ends with a "what you should see" gate - do not advance until it passes.
 - **"Help me set this up" is the cue** - when the coach says it, read their `.env` and do that phase's technical work.
-- **The SQL is exact.** Run it verbatim - other skills expect these column and view names.
-- **`is_own` is the master toggle.** Every analysis query filters on it. Outliers come from the `content_with_scores` view.
+- **The SQL is exact.** Run it verbatim - other skills expect these column and view names. Extend with `ALTER TABLE`, don't redesign.
+- **`is_own` is the master toggle. `platform` + `handle` together are the scoring key.** Every analysis query filters by platform; outliers come from the `content_with_scores` view, scored against each account's OWN average via `account_stats` (keyed by platform + handle, not platform alone). If a competitor's ordinary posts start reading as "Viral," that's this join breaking, not a real finding - flag it, don't report it as-is.
+- **The coach never touches `.env`, `.mcp.json`, or any config file directly.** They paste values into chat; you write the files. This is the single most important rule for a non-technical audience - don't regress to "add this to your .env" phrasing anywhere.
+- **One Apify token, every platform.** Don't make the coach think they need separate scraping setup per network.
+- **Gemini is for analysis, not for the finished design.** The design phase in `carousel-creator` / `reel-creator` runs on HTML + Chrome by default. Don't let the coach think a missing or free-tier Gemini key blocks their visuals - it doesn't.
 - **Never print secret values back.** Confirm by name, not by value. Keys live in `.env`, never hardcoded.
-- **System-user token, 60 days.** Tell the coach the renewal step so they are not surprised when it expires.
-- **Supabase via MCP is the goal.** Management API is the fallback if the MCP cannot be configured.
+- **Every downstream skill checks these keys itself before running**, and points back here by name if one is missing - never assumes setup happened.
+- **Supabase via MCP is the goal.** Management API is the documented fallback if the MCP genuinely won't connect after one retry - present it as equally valid, not as a broken path.
 - **No em dashes anywhere.**
